@@ -1,0 +1,177 @@
+service: order-processing-system
+
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  region: us-east-1
+  stage: local
+  apiGateway:
+    shouldStartNameWithService: true
+  environment:
+    AWS_REGION: ${self:provider.region}
+    IS_OFFLINE: false
+    USE_LOCALSTACK: ${env:USE_LOCALSTACK, 'true'}
+    ORDERS_TABLE_NAME: Orders
+    ORDERS_QUEUE_URL:
+      Ref: OrdersMainQueue
+    ORDERS_DLQ_URL:
+      Ref: OrdersDLQ
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:GetItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:Scan
+            - dynamodb:Query
+          Resource:
+            - arn:aws:dynamodb:${self:provider.region}:*:table/Orders
+            - arn:aws:dynamodb:${self:provider.region}:*:table/Orders/index/*
+        - Effect: Allow
+          Action:
+            - sqs:SendMessage
+            - sqs:ReceiveMessage
+            - sqs:DeleteMessage
+            - sqs:GetQueueAttributes
+            - sqs:GetQueueUrl
+          Resource:
+            - Fn::GetAtt:
+                - OrdersMainQueue
+                - Arn
+            - Fn::GetAtt:
+                - OrdersDLQ
+                - Arn
+
+custom:
+  serverless-offline:
+    httpPort: 3000
+    lambdaPort: 3002
+  
+  localstack:
+    stages:
+      - local
+    host: http://localhost
+    edgePort: 4566
+    autostart: false
+    lambda:
+      mountCode: false
+
+plugins:
+  - serverless-plugin-typescript
+  - serverless-localstack
+  - serverless-offline
+
+functions:
+  createOrder:
+    handler: src/handlers/createOrder.handler
+    timeout: 30
+    events:
+      - http:
+          path: orders
+          method: post
+          cors: true
+  
+  processOrder:
+    handler: src/handlers/processOrder.handler
+    timeout: 60
+    events:
+      - sqs:
+          arn:
+            Fn::GetAtt:
+              - OrdersMainQueue
+              - Arn
+          batchSize: 1
+  
+  getDLQMessages:
+    handler: src/handlers/getDLQMessages.handler
+    timeout: 30
+    events:
+      - http:
+          path: admin/dlq/messages
+          method: get
+          cors: true
+  
+  replayDLQMessage:
+    handler: src/handlers/replayDLQMessage.handler
+    timeout: 30
+    events:
+      - http:
+          path: admin/dlq/replay/{receiptHandle}
+          method: post
+          cors: true
+
+resources:
+  Resources:
+    # Orders Table
+    OrdersTable:
+      Type: AWS::DynamoDB::Table
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        TableName: Orders
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: userId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: userId-index
+            KeySchema:
+              - AttributeName: userId
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+    
+    # Orders Main Queue
+    OrdersMainQueue:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: ${self:service}-${self:provider.stage}-orders-main
+        VisibilityTimeout: 60
+        MessageRetentionPeriod: 1209600
+        RedrivePolicy: !Sub |
+          {
+            "deadLetterTargetArn": "${OrdersDLQ.Arn}",
+            "maxReceiveCount": 5
+          }
+    
+    # Dead Letter Queue
+    OrdersDLQ:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: ${self:service}-${self:provider.stage}-orders-dlq
+        MessageRetentionPeriod: 1209600
+  
+  Outputs:
+    ServiceEndpoint:
+      Description: "API Gateway endpoint URL"
+      Value:
+        Fn::Join:
+          - ""
+          - - "https://"
+            - Ref: ApiGatewayRestApi
+            - ".execute-api."
+            - ${self:provider.region}
+            - ".amazonaws.com/"
+            - ${self:provider.stage}
+    
+    OrdersMainQueueUrl:
+      Value:
+        Ref: OrdersMainQueue
+      Export:
+        Name: ${self:service}-${self:provider.stage}-OrdersMainQueueUrl
+    
+    OrdersDLQUrl:
+      Value:
+        Ref: OrdersDLQ
+      Export:
+        Name: ${self:service}-${self:provider.stage}-OrdersDLQUrl

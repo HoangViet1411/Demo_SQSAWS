@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.serverless/
+localstack-data/
+.env
+*.log
+.DS_Store

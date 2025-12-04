@@ -1,0 +1,40 @@
+{
+    "name": "order-processing-system",
+    "version": "1.0.0",
+    "description": "Mini project: Order Processing System with SQS",
+    "main": "index.js",
+    "scripts": {
+        "build": "tsc",
+        "deploy": "serverless deploy --stage local",
+        "deploy:localstack": "serverless deploy --stage local",
+        "remove": "serverless remove --stage local",
+        "offline": "serverless offline",
+        "fix-api-gateway": "node scripts/fix-api-gateway-stage.js",
+        "test": "echo \"Error: no test specified\" && exit 1"
+    },
+    "keywords": [
+        "sqs",
+        "lambda",
+        "serverless",
+        "orders"
+    ],
+    "author": "",
+    "license": "ISC",
+    "dependencies": {
+        "@aws-sdk/client-dynamodb": "^3.490.0",
+        "@aws-sdk/client-sqs": "^3.943.0",
+        "dynamoose": "^3.1.0",
+        "uuid": "^9.0.1"
+    },
+    "devDependencies": {
+        "@aws-sdk/client-api-gateway": "^3.943.0",
+        "@types/aws-lambda": "^8.10.130",
+        "@types/node": "^20.10.0",
+        "@types/uuid": "^9.0.7",
+        "serverless": "^3.38.0",
+        "serverless-localstack": "^1.0.0",
+        "serverless-offline": "^13.3.0",
+        "serverless-plugin-typescript": "^2.0.0",
+        "typescript": "^5.3.3"
+    }
+}
